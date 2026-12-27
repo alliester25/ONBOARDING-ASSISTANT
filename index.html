@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>&#8203;</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1c33;color:#132238;font:16px/1.55 'IBM Plex Sans',sans-serif}
+#scene{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+header{display:flex;justify-content:space-between;gap:12px;padding:16px 4vw;color:#fff;font-weight:700}
+main{max-width:1100px;margin:auto;padding:0 16px 40px}
+.card{background:#fffffff5;border-top:5px solid #1769c2;border-radius:4px;padding:28px;box-shadow:0 18px 50px #0006;overflow-x:auto}
+.login{max-width:420px;margin:8vh 0 0}h1{font-size:2.1rem;line-height:1.15;margin:0 0 12px}
+ol.steps{display:flex;flex-wrap:wrap;list-style:none;padding:0;gap:6px;color:#fff}
+.steps li{flex:1;min-width:110px;border-top:5px solid #ffffff55;padding-top:6px}.steps .past{border-color:#4cc38a}.steps .now{border-color:#fff;font-weight:700}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;align-items:start}
+input,button{font:inherit;padding:11px 14px;border:1px solid #b8c4d4;border-radius:4px}
+label{display:block;margin:10px 0;font-weight:600}label input{display:block;width:100%}
+button{background:#1769c2;color:#fff;border:0;font-weight:600;cursor:pointer}button:disabled{background:#8a99ad;cursor:not-allowed}
+.plain{background:#e6edf6;color:#132238}
+.task{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;border-bottom:1px solid #d9e1ec}.ok{color:#137347;font-weight:600}
+#chat{max-height:300px;overflow:auto}#chat p{white-space:pre-wrap;background:#eef2f8;padding:10px;border-radius:4px}#chat p.user{background:#d8e9fc}
+form.row{display:flex;gap:8px}.row input{flex:1;min-width:0}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #d9e1ec}
+select,textarea{font:inherit;padding:10px;max-width:100%}.late{color:#b3261e;font-weight:600}header{justify-content:flex-end}.card{margin-bottom:16px}
+</style></head><body>
+<svg id="scene" viewBox="0 0 1200 800" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+<rect width="1200" height="800" fill="#0b1c33"/>
+<g fill="#16325a"><rect x="690" y="90" width="460" height="260"/><rect x="60" y="200" width="150" height="460"/></g>
+<path d="M920 90v260M690 220h460" stroke="#0b1c33" stroke-width="8"/>
+<g stroke="#4cc38a" stroke-width="8" stroke-dasharray="8 14"><path d="M80 240h110M80 300h110M80 360h110M80 420h110M80 480h110"/></g>
+<rect y="660" width="1200" height="140" fill="#081426"/><rect x="560" y="610" width="600" height="22" fill="#40597d"/>
+<path d="M600 632v140M1120 632v140" stroke="#40597d" stroke-width="16"/>
+<g fill="#1d2f4c" stroke="#6f8fb8" stroke-width="6"><rect x="760" y="440" width="220" height="140"/><rect x="1000" y="470" width="150" height="110"/></g>
+<path d="M870 580v30M1075 580v30" stroke="#6f8fb8" stroke-width="14"/>
+<path d="M785 475h90M785 500h160M805 525h110M1020 500h80M1020 525h110" stroke="#63b3ff" stroke-width="7"/>
+<circle cx="670" cy="465" r="36" fill="#d8a47f"/><path d="M615 660v-90q0-60 55-60t55 50l75 40-12 24-70-25v61z" fill="#1769c2"/>
+<path d="M590 560v130h130M655 690v80" fill="none" stroke="#6f8fb8" stroke-width="14"/>
+</svg>
+<header id="who"></header><main id="view"></main>
+<script>
+const view = document.getElementById('view'), who = document.getElementById('who');
+let token = sessionStorage.getItem('token') || '', chatLog = '';
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+async function call(url, body) {
+  const form = body instanceof FormData;
+  const r = await fetch('/api/' + url, {method: body === undefined ? 'GET' : 'POST',
+    headers: {Authorization: token, ...(!form && {'Content-Type': 'application/json'})}, body: form ? body : JSON.stringify(body)});
+  if (r.status === 401 && url !== 'login') { signOut(); throw new Error('Sign in again'); }
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : 'Check the details'); }
+  return r.headers.get('content-type').includes('json') ? r.json() : r.blob();
+}
+async function act(fn) { try { await fn(); await render(); } catch (e) { alert(e.message); } }
+async function save(url, name) {
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(await call(url)); a.download = name; a.click(); }
+  catch (e) { alert(e.message); }
+}
+function signOut() { token = ''; chatLog = ''; sessionStorage.clear(); render(); }
+const field = (name, label, type = 'text') => `<label>${label}<input name="${name}" type="${type}" ${name === 'buddy' ? '' : 'required'}></label>`;
+const data = f => Object.fromEntries(new FormData(f));
+
+function row(t, kind) {
+  let action = '';
+  if (t.kind === 'doc') {
+    if (t.file) action += `<button class="plain" data-get="${t.id}" data-name="${t.file}">View</button> `;
+    if (!t.done && kind === 'employee') action += `<input type="file" data-up="${t.id}" accept=".pdf,.png,.jpg,.jpeg" aria-label="${t.title}">`;
+    if (!t.done && kind === 'hr' && t.file) action += `<button data-done="${t.id}">Verify</button>`;
+  } else if (!t.done && t.owner.toLowerCase() === kind && t.kind !== 'slot') action = `<button data-done="${t.id}">Done</button>`;
+  return `<div class="task"><span>${t.title}<br><small class="${t.overdue ? 'late' : ''}">${t.owner}, due ${t.due}${t.overdue ? ', overdue' : ''}</small></span>
+  <span>${t.done ? '<span class="ok">Done</span> ' : ''}${action}</span></div>`;
+}
+
+async function render() {
+  if (!token) {
+    who.innerHTML = '';
+    view.innerHTML = `<form class="card login" id="login"><h1>Sign in</h1>${field('username', 'Username')}${field('password', 'Password', 'password')}<button>Sign in</button></form>`;
+    document.getElementById('login').onsubmit = ev => { ev.preventDefault(); act(async () => {
+      token = (await call('login', data(ev.target))).token; sessionStorage.setItem('token', token); }); };
+    return;
+  }
+  const {user, people, log} = await call('me');
+  who.innerHTML = `${esc(user.name)} <button class="plain" id="out">Sign out</button>`;
+  document.getElementById('out').onclick = signOut;
+  const card = p => `<section class="card"><h1>${esc(p.name)}</h1><p>${esc(p.role)}, joining ${p.start}. Buddy: ${esc(p.buddy || 'none')}.
+    ${p.tasks.filter(t => t.done).length} of ${p.tasks.length} done.</p>${p.tasks.map(t => row(t, user.kind)).join('')}
+    ${user.kind === 'hr' && p.feedback ? `<p><b>Feedback:</b> ${esc(p.feedback)}</p>` : ''}</section>`;
+  if (user.kind === 'employee') {
+    const p = people[0];
+    view.innerHTML = `<div class="cols"><div>${card(p)}
+    <form class="card" id="book"><h2>Induction</h2><input type="datetime-local" name="text" value="${p.slot.slice(0, 16)}" required> <button>Book</button>
+    ${p.slot ? ' <button type="button" class="plain" id="ics">Add to calendar</button>' : ''}</form>
+    <form class="card" id="feedback"><h2>First week feedback</h2><textarea name="text" rows="3" cols="30" maxlength="1000" required>${esc(p.feedback)}</textarea><br><button>Send</button></form></div>
+    <aside class="card"><b>AI assistant</b><div id="chat">${chatLog}</div><form class="row" id="ask"><input name="text" maxlength="1000" aria-label="Message" required><button>Send</button></form></aside></div>`;
+    for (const [id, url] of [['book', 'book'], ['feedback', 'feedback']])
+      document.getElementById(id).onsubmit = ev => { ev.preventDefault(); act(() => call(url, data(ev.target))); };
+    const ics = document.getElementById('ics');
+    if (ics) ics.onclick = () => save('calendar', 'induction.ics');
+    document.getElementById('ask').onsubmit = async ev => {
+      ev.preventDefault();
+      const body = data(ev.target), box = document.getElementById('chat'), button = ev.target.querySelector('button');
+      const add = (cls, text) => { box.insertAdjacentHTML('beforeend', `<p class="${cls}">${esc(text)}</p>`); chatLog = box.innerHTML; };
+      add('user', body.text); ev.target.reset(); button.disabled = true;
+      try { add('assistant', (await call('chat', body)).reply); } catch (e) { add('assistant', e.message); }
+      button.disabled = false; box.scrollTop = box.scrollHeight;
+    };
+  } else {
+    const form = user.kind !== 'hr' ? '' : `<form class="card" id="add"><h2>New employee</h2>${field('name', 'Full name')}${field('email', 'Email', 'email')}
+      <label>Role <select name="role"><option>Developer</option><option>Accountant</option><option>IT Support</option></select></label>
+      ${field('start', 'Joining date', 'date')}${field('buddy', 'Buddy or mentor')}${field('username', 'Username')}${field('password', 'Temporary password (8 or more)', 'password')}<button>Create</button></form>`;
+    view.innerHTML = form + people.map(card).join('') + (log.length ? `<section class="card"><h2>Activity</h2>${log.map(l => `<p>${l.at}: ${esc(l.text)}</p>`).join('')}</section>` : '');
+    const add = document.getElementById('add');
+    if (add) add.onsubmit = ev => { ev.preventDefault(); act(() => call('employees', data(add))); };
+  }
+  view.querySelectorAll('[data-done]').forEach(b => b.onclick = () => act(() => call(`tasks/${b.dataset.done}/done`, {})));
+  view.querySelectorAll('[data-get]').forEach(b => b.onclick = () => save(`tasks/${b.dataset.get}/file`, b.dataset.name));
+  view.querySelectorAll('[data-up]').forEach(i => i.onchange = () => act(() => {
+    const f = new FormData(); f.append('file', i.files[0]); return call(`tasks/${i.dataset.up}/file`, f); }));
+}
+render().catch(e => view.textContent = e.message);
+</script></body></html>
